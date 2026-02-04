@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Wasteland Pip-OS</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        /* --- PIP-BOY THEME --- */
+        :root {
+            --pip-bg: #050a05;           /* Почти черный */
+            --pip-green: #2ecc71;        /* Основной фосфорный цвет */
+            --pip-dim: #1e8449;          /* Тусклый зеленый */
+            --pip-alert: #e74c3c;        /* Цвет опасности/низкого HP */
+            --scanline: rgba(0, 20, 0, 0.5);
+        }
+
+        @font-face {
+            font-family: 'PipFont';
+            src: local('Courier New'), monospace;
+        }
+
+        body {
+            background-color: var(--pip-bg);
+            color: var(--pip-green);
+            font-family: 'PipFont', monospace;
+            margin: 0;
+            padding: 0;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            text-transform: uppercase;
+            text-shadow: 0 0 5px var(--pip-dim); /* Эффект свечения экрана */
+        }
+
+        /* Эффект старого монитора (полоски) */
+        .crt-overlay {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            background-size: 100% 2px, 3px 100%;
+            pointer-events: none;
+            z-index: 999;
+        }
+
+        /* --- ВЕРХНЯЯ ПАНЕЛЬ (HUD) --- */
+        #hud {
+            display: flex;
+            justify-content: space-between;
+            padding: 10px 15px;
+            border-bottom: 2px solid var(--pip-green);
+            background: rgba(46, 204, 113, 0.1);
+        }
+
+        .hud-stat {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            font-size: 12px;
+        }
+        .hud-val {
+            font-size: 18px;
+            font-weight: bold;
+        }
+
+        /* --- ЭКРАН СЦЕНЫ --- */
+        #screen-visual {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            border-bottom: 2px dashed var(--pip-dim);
+            overflow: hidden;
+            background: radial-gradient(circle, rgba(46,204,113,0.1) 0%, rgba(0,0,0,0) 70%);
+        }
+
+        /* Рамка для персонажа */
+        .char-frame {
+            width: 180px;
+            height: 180px;
+            border: 2px solid var(--pip-green);
+            border-radius: 10px;
+            padding: 5px;
+            box-shadow: 0 0 15px var(--pip-dim);
+            position: relative;
+        }
+
+        .char-frame img {
+            width: 100%;
+            height: 100%;
+            image-rendering: pixelated;
+            /* МАГИЯ: Делаем любую картинку зеленой */
+            filter: sepia(100%) hue-rotate(50deg) saturate(400%) contrast(0.9);
+        }
+
+        /* Анимация сканирования */
+        .scan-line {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 5px;
+            background-color: var(--pip-green);
+            opacity: 0.5;
+            animation: scan 2s linear infinite;
+        }
+        @keyframes scan { 0% {top:0;} 100% {top:100%;} }
+
+        #scene-label {
+            margin-top: 10px;
+            font-size: 14px;
+            background-color: var(--pip-green);
+            color: #000;
+            padding: 2px 8px;
+            font-weight: bold;
+        }
+
+        /* --- ТЕРМИНАЛ (ТЕКСТ) --- */
+        #terminal {
+            height: 35%;
+            padding: 15px;
+            overflow-y: auto;
+            font-size: 14px;
+            line-height: 1.4;
+            background: rgba(0, 0, 0, 0.8);
+        }
+        
+        .log-entry {
+            margin-bottom: 10px;
+            animation: fadein 0.3s;
+        }
+        .log-entry::before { content: "> "; color: var(--pip-dim); }
+        @keyframes fadein { from {opacity:0;} to {opacity:1;} }
+
+        /* --- КНОПКИ (V.A.T.S. STYLE) --- */
+        #controls {
+            padding: 10px;
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 8px;
+            background-color: #000;
+        }
+
+        button {
+            background: transparent;
+            border: 1px solid var(--pip-green);
+            color: var(--pip-green);
+            padding: 12px;
+            font-family: inherit;
+            font-size: 16px;
+            cursor: pointer;
+            text-align: left;
+            position: relative;
+            transition: 0.2s;
+        }
+
+        button:hover, button:active {
+            background-color: var(--pip-green);
+            color: #000;
+            box-shadow: 0 0 10px var(--pip-green);
+        }
+
+        button::after {
+            content: "[EXEC]";
+            position: absolute;
+            right: 10px;
+            font-size: 10px;
+            opacity: 0.5;
+        }
+
+    </style>
+</head>
+<body>
+    <div class="crt-overlay"></div>
+
+    <div id="hud">
+        <div class="hud-stat">
+            <span>СОСТ.</span>
+            <span class="hud-val" id="hp-val">100%</span>
+        </div>
+        <div class="hud-stat">
+            <span>РАД.</span>
+            <span class="hud-val" id="rad-val" style="color:yellow">0</span>
+        </div>
+        <div class="hud-stat">
+            <span>ПРОВИЗИЯ</span>
+            <span class="hud-val" id="water-val">2</span>
+        </div>
+    </div>
+
+    <div id="screen-visual">
+        <div class="char-frame">
+            <div class="scan-line"></div>
+            <img id="main-img" src="" alt="NO SIGNAL">
+        </div>
+        <div id="scene-label">ЗАГРУЗКА...</div>
+    </div>
+
+    <div id="terminal">
+        <div id="log-content"></div>
+    </div>
+
+    <div id="controls"></div>
+
+    <script>
+        const tg = window.Telegram.WebApp;
+        tg.expand();
+        tg.setHeaderColor('#050a05'); 
+        tg.setBackgroundColor('#050a05');
+
+        // --- СОСТОЯНИЕ ---
+        let player = { hp: 100, rad: 0, water: 2, name: "Выживший" };
+
+        // Генератор аватаров (DiceBear API)
+        // seed - уникальное слово, которое генерирует картинку
+        const getAvatar = (seed) => `https://api.dicebear.com/9.x/pixel-art/svg?seed=${seed}`;
+        const getPlace = (text) => `https://placehold.co/400x400/000000/FFFFFF/png?text=${text}`;
+
+        const scenes = {
+            start: {
+                type: 'hero', // 'hero' - показывает игрока, 'enemy' - врага, 'loc' - локацию
+                imgSeed: 'Survivor01', 
+                label: "СТАТУС: НОРМА",
+                text: "Системы жизнеобеспечения активны. Вы находитесь в безопасной зоне бункера. Запасы истощены. Необходимо начать экспедицию.",
+                choices: [
+                    { text: "Выйти в Пустошь", next: "wasteland" },
+                    { text: "Спать (-1 Вода)", next: "sleep" }
+                ]
+            },
+            sleep: {
+                type: 'hero',
+                imgSeed: 'Survivor01',
+                label: "ОТДЫХ",
+                text: "Вы спите под гул вентиляции. Снятся кошмары о войне. Здоровье восстановлено, но жажда мучает.",
+                effect: () => updateStats(10, 0, -1),
+                choices: [{ text: "Встать", next: "start" }]
+            },
+            wasteland: {
+                type: 'loc',
+                imgSeed: 'WASTELAND', // Текст для плейсхолдера
+                label: "ЗОНА: ПУСТОШЬ",
+                text: "Жаркий ветер бьет в лицо. Вокруг только песок и обломки старого мира. Датчик Гейгера начинает потрескивать.",
+                effect: () => updateStats(0, 5, 0),
+                choices: [
+                    { text: "Идти к руинам", next: "ruins" },
+                    { text: "Вернуться", next: "start" }
+                ]
+            },
+            ruins: {
+                type: 'enemy',
+                imgSeed: 'MutantRat', // Генерирует уродливую крысу/монстра
+                label: "ТРЕВОГА: ВРАГ",
+                text: "В руинах супермаркета вы натыкаетесь на Мутировавшую Крысу! Она шипит и готовится к прыжку.",
+                choices: [
+                    { text: "Атаковать трубой", next: "combat_win" },
+                    { text: "Бежать", next: "wasteland" }
+                ]
+            },
+            combat_win: {
+                type: 'hero',
+                imgSeed: 'Survivor01', // Возвращаем лицо героя
+                label: "ПОБЕДА",
+                text: "Вы размозжили череп твари. В куче мусора нашлась банка фасоли.",
+                effect: () => updateStats(-15, 0, 1), // Потерял HP, нашел еду
+                choices: [
+                    { text: "Идти дальше", next: "wasteland" }
+                ]
+            },
+             game_over: {
+                type: 'loc',
+                imgSeed: 'DEATH',
+                label: "КРИТИЧЕСКИЙ СБОЙ",
+                text: "Жизненные показатели на нуле. Субъект погиб. Данные удалены.",
+                choices: [{ text: "ПЕРЕЗАГРУЗКА", next: "start_reset" }]
+            }
+        };
+
+        function updateStats(hp, rad, water) {
+            player.hp = Math.min(100, player.hp + hp);
+            player.rad = Math.max(0, player.rad + rad);
+            player.water += water;
+
+            // Визуал HP
+            const hpEl = document.getElementById('hp-val');
+            hpEl.innerText = player.hp + "%";
+            hpEl.style.color = player.hp < 30 ? 'var(--pip-alert)' : 'var(--pip-green)';
+            
+            document.getElementById('rad-val').innerText = player.rad;
+            document.getElementById('water-val').innerText = player.water;
+
+            if (player.hp <= 0) {
+                setTimeout(() => showScene('game_over'), 500);
+            }
+        }
+
+        function showScene(key) {
+            if (key === 'start_reset') {
+                player.hp = 100; player.rad = 0; player.water = 2;
+                updateStats(0,0,0);
+                key = 'start';
+            }
+
+            const scene = scenes[key];
+            const imgEl = document.getElementById('main-img');
+            const labelEl = document.getElementById('scene-label');
+            const logEl = document.getElementById('log-content');
+            const controlsEl = document.getElementById('controls');
+
+            // 1. Обновляем картинку (Персонаж или Локация)
+            if (scene.type === 'loc') {
+                imgEl.src = getPlace(scene.imgSeed);
+            } else {
+                imgEl.src = getAvatar(scene.imgSeed);
+            }
+
+            // 2. Обновляем подпись
+            labelEl.innerText = scene.label;
+            // Цвет подписи меняем: если враг - красный, иначе зеленый
+            labelEl.style.backgroundColor = scene.type === 'enemy' ? 'var(--pip-alert)' : 'var(--pip-green)';
+
+            // 3. Эффекты
+            if (scene.effect) scene.effect();
+
+            // 4. Текст в лог (эффект печатной машинки упрощенный)
+            const entry = document.createElement('div');
+            entry.className = 'log-entry';
+            entry.innerText = scene.text;
+            logEl.prepend(entry); // Новые сообщения сверху
+
+            // 5. Кнопки
+            controlsEl.innerHTML = '';
+            scene.choices.forEach(c => {
+                const btn = document.createElement('button');
+                btn.innerText = c.text;
+                btn.onclick = () => {
+                     if(tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
+                     showScene(c.next);
+                };
+                controlsEl.appendChild(btn);
+            });
+        }
+
+        // Старт
+        updateStats(0, 0, 0);
+        showScene('start');
+        tg.ready();
+
+    </script>
+</body>
+</html>
